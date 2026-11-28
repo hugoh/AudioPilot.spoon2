@@ -43,7 +43,7 @@ function setup(t, config) {
   const mic = (name, uid = name) =>
     ctl.addAudioDevice({ name, uid, input: true });
   const saved = () => JSON.parse(ctl.files.get(CONFIG));
-  const menubar = () => ctl.menubars.at(-1);
+  const menubar = () => ctl.menubarItems.at(-1);
   const titles = () => menubar().menu.map((item) => item.title);
   const choose = (title) =>
     menubar()
@@ -131,11 +131,11 @@ test("start() and stop() return the spoon and are safe to call twice", (t) => {
   const { ctl, spoon } = setup(t);
   assert.equal(spoon.start(), spoon);
   assert.equal(spoon.start(), spoon);
-  assert.equal(ctl.menubars.length, 2);
-  assert.equal(ctl.menubars[0].destroyed, true);
+  assert.equal(ctl.menubarItems.length, 2);
+  assert.equal(ctl.menubarItems[0].destroyed, true);
   assert.equal(spoon.stop(), spoon);
   assert.equal(spoon.stop(), spoon);
-  assert.equal(ctl.menubars[1].destroyed, true);
+  assert.equal(ctl.menubarItems[1].destroyed, true);
   assert.equal(ctl.audioListeners(), 0);
 });
 
@@ -301,9 +301,10 @@ test("notifies a switch after notifyDelay, in one silent notification", async (t
   await ctl.advance(4);
   assert.deepEqual(ctl.notifications, []);
   await ctl.advance(1);
-  assert.deepEqual(ctl.notifications, [
-    { title: "AudioPilot", body: "output → a\ninput → m", sound: false },
-  ]);
+  assert.deepEqual(
+    ctl.notifications.map((n) => n.options),
+    [{ title: "AudioPilot", body: "output → a\ninput → m", sound: false }],
+  );
 });
 
 test("notifies when macOS switched to the best device first", async (t) => {
@@ -675,9 +676,9 @@ test("start() scans for paired Bluetooth audio devices", async (t) => {
   const { ctl, spoon, saved, logs } = setup(t);
   spoon.start();
   const [task] = ctl.tasks;
-  assert.equal(task.path, SYSTEM_PROFILER);
+  assert.equal(task.launchPath, SYSTEM_PROFILER);
   assert.deepEqual(task.args, ["SPBluetoothDataType", "-json"]);
-  task.resolve(bluetooth);
+  task.finish({ stdout: bluetooth });
   await ctl.flush();
   assert.deepEqual(saved().knownDevices, {
     output: [
@@ -695,11 +696,11 @@ test("start() scans for paired Bluetooth audio devices", async (t) => {
 test("rescanning Bluetooth devices does not duplicate or rewrite", async (t) => {
   const { ctl, spoon, saved, choose, writes } = setup(t);
   spoon.start();
-  ctl.tasks[0].resolve(bluetooth);
+  ctl.tasks[0].finish({ stdout: bluetooth });
   await ctl.flush();
   const count = writes.length;
   choose("Rescan Bluetooth Devices");
-  ctl.tasks[1].resolve(bluetooth);
+  ctl.tasks[1].finish({ stdout: bluetooth });
   await ctl.flush();
   assert.equal(saved().knownDevices.output.length, 2);
   assert.equal(writes.length, count);
@@ -708,9 +709,9 @@ test("rescanning Bluetooth devices does not duplicate or rewrite", async (t) => 
 test("warns about unusable Bluetooth data and failed scans", async (t) => {
   const { ctl, spoon, choose, logs } = setup(t);
   spoon.start();
-  ctl.tasks[0].resolve("garbage");
+  ctl.tasks[0].finish({ stdout: "garbage" });
   choose("Rescan Bluetooth Devices");
-  ctl.tasks[1].fail(3);
+  ctl.tasks[1].finish({ exitCode: 3 });
   await ctl.flush();
   assert.ok(
     logs.warn.some((l) => l.includes("Could not parse Bluetooth device data")),
@@ -722,7 +723,7 @@ test("a Bluetooth scan finishing after stop() does not touch the menu", async (t
   const { ctl, spoon, saved, logs } = setup(t);
   spoon.start();
   spoon.stop();
-  ctl.tasks[0].resolve(bluetooth);
+  ctl.tasks[0].finish({ stdout: bluetooth });
   await ctl.flush();
   assert.equal(saved().knownDevices.output.length, 2);
   assert.deepEqual(
