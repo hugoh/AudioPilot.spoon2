@@ -1,0 +1,7 @@
+{
+  "name": "AudioPilot",
+  "author": "Hugo Haas",
+  "version": "0.0.0",
+  "description": "Switches audio devices according to a priority list",
+  "minimumHSVersion": "1.0.0-beta.4"
+}
