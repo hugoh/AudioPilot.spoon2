@@ -62,6 +62,12 @@ const EDITOR_SIZE = { w: 480, h: 620 };
 
 /** @type {Config} */
 let config;
+/** @type {Record<string, unknown>} what the file holds besides the config, kept as it was */
+let extra = {};
+/** Whether a Bluetooth scan is running. */
+let scanningBluetooth = false;
+/** What the menu bar item shows, to leave it alone while it is unchanged. */
+let appliedIcon = "";
 // An unparsable config file is only replaced when the editor saves.
 let keepFile = false;
 /** @type {HSMenuBarItem | null} */
@@ -99,9 +105,24 @@ const knownList = (value) =>
     .filter((entry) => entry?.uid)
     .map(({ uid, name }) => ({ uid, name: name ?? uid }));
 
+/**
+ * Whether the file's own values for the config's keys differ from the config,
+ * which is them with what cannot be used taken out.
+ * @param {Record<string, any> | null} raw
+ * @param {Config} cleaned
+ */
+const differs = (raw, cleaned) =>
+  /** @type {const} */ ([
+    "outputPriority",
+    "inputPriority",
+    "knownDevices",
+  ]).some((key) => JSON.stringify(raw?.[key]) !== JSON.stringify(cleaned[key]));
+
 function loadConfig() {
   const path = AudioPilot.configPath;
   const raw = parseObject(readText(path));
+  const { outputPriority, inputPriority, knownDevices, ...rest } = raw ?? {};
+  extra = rest;
   config = {
     outputPriority: list(raw?.outputPriority),
     inputPriority: list(raw?.inputPriority),
@@ -110,12 +131,13 @@ function loadConfig() {
       input: knownList(raw?.knownDevices?.input),
     },
   };
-  keepFile = !raw && hs.fs.exists(path);
+  const exists = hs.fs.exists(path);
+  keepFile = !raw && exists;
   if (keepFile) {
     warn(
       `Config file at ${path} could not be parsed as JSON; leaving it untouched and using an empty config`,
     );
-  } else {
+  } else if (!exists || differs(raw, config)) {
     saveConfig();
   }
   info(`Config loaded from ${path}`);
@@ -126,7 +148,9 @@ function saveConfig() {
   const path = AudioPilot.configPath;
   const slash = path.lastIndexOf("/");
   if (slash > 0) hs.fs.mkdir(path.slice(0, slash));
-  if (hs.fs.write(path, JSON.stringify(config, null, 2), false)) {
+  if (
+    hs.fs.write(path, JSON.stringify({ ...extra, ...config }, null, 2), false)
+  ) {
     info(`Config saved to ${path}`);
   } else {
     logError(`Failed to save config to ${path}`);
@@ -176,9 +200,12 @@ const defaultDevice = (direction) =>
     ? hs.audiodevice.defaultOutputDevice()
     : hs.audiodevice.defaultInputDevice();
 
-/** @param {Direction} direction */
-function selectBestDevice(direction) {
-  const available = scanDevices()[direction];
+/**
+ * @param {Direction} direction
+ * @param {Record<Direction, Map<string, HSAudioDevice>>} connected
+ */
+function selectBestDevice(direction, connected) {
+  const available = connected[direction];
   const uid = config[`${direction}Priority`].find((id) => available.has(id));
   const device = uid === undefined ? undefined : available.get(uid);
   if (uid === undefined || !device) {
@@ -198,8 +225,9 @@ function selectBestDevice(direction) {
   bufferNotification(direction, uid, device.name);
 }
 
-function selectBestDevices() {
-  for (const direction of DIRECTIONS) selectBestDevice(direction);
+/** @param {Record<Direction, Map<string, HSAudioDevice>>} [connected] */
+function selectBestDevices(connected = scanDevices()) {
+  for (const direction of DIRECTIONS) selectBestDevice(direction, connected);
 }
 
 /**
@@ -233,27 +261,42 @@ function flushNotification() {
     ?.send();
 }
 
-function onDevicesChanged() {
-  selectBestDevices();
-  // The connected set changed even if nothing had to be switched.
+// Not updateMenu itself: a listener is given the device.
+function onDefaultChanged() {
   updateMenu();
 }
 
-/** @param {MenuIcon} icon */
-function applyIcon(icon) {
+function onDevicesChanged() {
+  const connected = scanDevices();
+  selectBestDevices(connected);
+  // The connected set changed even if nothing had to be switched.
+  updateMenu(connected);
+}
+
+/**
+ * @param {MenuIcon} icon
+ * @param {string} fallback the title if the icon is an image that cannot be loaded
+ */
+function applyIcon(icon, fallback) {
   if (!menu) return;
+  const key = JSON.stringify(icon);
+  if (key === appliedIcon) return;
+  appliedIcon = key;
   if (typeof icon === "string") {
     menu.setIcon(null);
     menu.title = icon;
     return;
   }
   const image = HSImage.fromName(icon.image);
-  if (image) {
-    image.size = new HSSize(18, 18);
-    image.template = true;
-  } else {
+  if (!image) {
     logError(`Unknown menuIcon system image: ${icon.image}`);
+    // An item with neither icon nor title cannot be seen, or clicked to fix it.
+    menu.setIcon(null);
+    menu.title = fallback;
+    return;
   }
+  image.size = new HSSize(18, 18);
+  image.template = true;
   menu.setIcon(image);
   menu.title = "";
 }
@@ -261,14 +304,21 @@ function applyIcon(icon) {
 function refreshIcon() {
   const output = hs.audiodevice.defaultOutputDevice();
   const silent = output !== null && (output.muted || output.volume === 0);
-  applyIcon(silent ? AudioPilot.mutedIcon : AudioPilot.menuIcon);
+  if (silent) applyIcon(AudioPilot.mutedIcon, ICON_PRESETS.color.mutedIcon);
+  else applyIcon(AudioPilot.menuIcon, ICON_PRESETS.color.menuIcon);
 }
 
 /** @param {HSAudioDevice | null} device the output whose volume and mute to follow */
 function watchOutput(device) {
   if (watched?.id === device?.id) return;
-  for (const event of VOLUME_EVENTS) watched?.off(event, refreshIcon);
+  const previous = watched;
   watched = device;
+  try {
+    for (const event of VOLUME_EVENTS) previous?.off(event, refreshIcon);
+  } catch (error) {
+    // The device may already be gone, and with it its listeners.
+    warn(`Cannot stop watching ${previous?.name}: ${error}`);
+  }
   if (!device) return;
   try {
     for (const event of VOLUME_EVENTS) device.on(event, refreshIcon);
@@ -300,10 +350,11 @@ function priorityItems(direction, available) {
   ];
 }
 
-function updateMenu() {
+/** @param {Record<Direction, Map<string, HSAudioDevice>>} [connected] */
+function updateMenu(connected) {
   if (!menu) return;
   watchOutput(hs.audiodevice.defaultOutputDevice());
-  const available = scanDevices();
+  const available = connected ?? scanDevices();
   const current = (/** @type {Direction} */ direction) =>
     defaultDevice(direction)?.name ?? "Unknown";
   refreshIcon();
@@ -316,8 +367,9 @@ function updateMenu() {
     {
       title: "Refresh",
       fn: () => {
-        selectBestDevices();
-        updateMenu();
+        const connected = scanDevices();
+        selectBestDevices(connected);
+        updateMenu(connected);
       },
     },
     { title: "Rescan Bluetooth Devices", fn: scanBluetoothDevices },
@@ -361,13 +413,18 @@ function mergeBluetoothDevices(json) {
 }
 
 function scanBluetoothDevices() {
+  if (scanningBluetooth) return;
+  scanningBluetooth = true;
   // The generated types make runAsync's optional arguments required.
   const runAsync = /** @type {RunTask} */ (
     /** @type {unknown} */ (hs.task.runAsync)
   );
   runAsync("/usr/sbin/system_profiler", ["SPBluetoothDataType", "-json"])
     .then(({ stdout }) => mergeBluetoothDevices(stdout))
-    .catch((error) => warn(`Bluetooth scan failed: ${error.message}`));
+    .catch((error) => warn(`Bluetooth scan failed: ${error.message}`))
+    .finally(() => {
+      scanningBluetooth = false;
+    });
 }
 
 /** @param {Direction} direction */
@@ -436,8 +493,9 @@ function onEditorMessage(message) {
     forgetDevices("input", message.forgetInput);
     keepFile = false;
     saveConfig();
-    selectBestDevices();
-    updateMenu();
+    const connected = scanDevices();
+    selectBestDevices(connected);
+    updateMenu(connected);
   }
   closeEditor();
 }
@@ -513,17 +571,20 @@ const AudioPilot = {
     AudioPilot.stop();
     loadConfig();
     menu = hs.menubar.create(false);
+    appliedIcon = "";
     // So that a reload while already on the best devices says nothing.
     announced = {
       output: defaultDevice("output")?.uid,
       input: defaultDevice("input")?.uid,
     };
-    selectBestDevices();
-    updateMenu();
+    const connected = scanDevices();
+    selectBestDevices(connected);
+    updateMenu(connected);
     scanBluetoothDevices();
     for (const event of DEVICE_EVENTS)
       hs.audiodevice.on(event, onDevicesChanged);
-    for (const event of DEFAULT_EVENTS) hs.audiodevice.on(event, updateMenu);
+    for (const event of DEFAULT_EVENTS)
+      hs.audiodevice.on(event, onDefaultChanged);
     return AudioPilot;
   },
 
@@ -532,7 +593,8 @@ const AudioPilot = {
     if (!menu) return AudioPilot;
     for (const event of DEVICE_EVENTS)
       hs.audiodevice.off(event, onDevicesChanged);
-    for (const event of DEFAULT_EVENTS) hs.audiodevice.off(event, updateMenu);
+    for (const event of DEFAULT_EVENTS)
+      hs.audiodevice.off(event, onDefaultChanged);
     notifyTimer?.stop();
     flushNotification();
     watchOutput(null);

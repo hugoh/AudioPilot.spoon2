@@ -167,6 +167,28 @@ test("tolerates empty objects for lists and drops malformed known devices", (t) 
   );
 });
 
+test("starting with a complete config file does not rewrite it", (t) => {
+  const text = JSON.stringify({ ...priorities(["a"], ["m"]) });
+  const { ctl, spoon, writes } = setup(t, text);
+  spoon.start();
+  assert.deepEqual(writes, []);
+  assert.equal(ctl.files.get(CONFIG), text);
+});
+
+test("keys the spoon does not know survive a start and a save", (t) => {
+  const { spoon, saved, speaker, choose, save } = setup(t, {
+    ...priorities(),
+    notes: "mine",
+  });
+  speaker("A");
+  spoon.start();
+  assert.equal(saved().notes, "mine");
+  choose("Edit Priorities...");
+  save({ outputPriority: ["A"] });
+  assert.equal(saved().notes, "mine");
+  assert.deepEqual(saved().outputPriority, ["A"]);
+});
+
 test("leaves an unparsable config file untouched, even as devices appear", (t) => {
   const { ctl, spoon, logs, speaker, titles } = setup(t, "not json");
   speaker("A");
@@ -501,12 +523,54 @@ test("switching between an image and a text icon clears the other", (t) => {
   assert.equal(menubar().item.title, "🔊");
 });
 
-test("logs an unknown system image and shows no icon", (t) => {
+test("logs an unknown system image and falls back to text, so the menu stays reachable", (t) => {
   const { spoon, menubar, logs } = setup(t);
   spoon.configure({ menuIcon: { image: "Bogus" } }).start();
   assert.equal(menubar().icon, null);
-  assert.equal(menubar().item.title, "");
+  assert.equal(menubar().item.title, "🔊");
   assert.ok(logs.error.some((line) => line.includes("Bogus")));
+});
+
+test("an output that cannot be unwatched does not break the menu", (t) => {
+  const { ctl, spoon, speaker, titles, logs } = setup(t);
+  const a = speaker("a");
+  const b = speaker("b");
+  a.setDefaultOutputDevice();
+  spoon.start();
+  a.off = () => {
+    throw new Error("device is gone");
+  };
+  ctl.setDefaultAudioDevice("output", b);
+  assert.equal(titles()[0], "Output: b");
+  ctl.updateAudioDevice(b, { muted: true });
+  assert.ok(logs.warn.some((line) => line.includes("Cannot stop watching")));
+  assert.equal(ctl.menubarItems.at(-1).item.title, "🔇");
+});
+
+test("the icon is not rebuilt for a volume change that leaves it as it was", (t) => {
+  const { ctl, spoon, speaker, menubar } = setup(t);
+  ctl.images.add(BW_LOW).add(BW_OFF);
+  const a = speaker("a");
+  a.setDefaultOutputDevice();
+  spoon.configure({ iconPreset: "bw" }).start();
+  const before = menubar().icon;
+  ctl.updateAudioDevice(a, { volume: 0.4 });
+  ctl.updateAudioDevice(a, { volume: 0.6 });
+  assert.equal(menubar().icon, before);
+});
+
+test("a device change scans the devices once", (t) => {
+  const { hs, spoon, speaker } = setup(t);
+  speaker("a");
+  spoon.start();
+  let scans = 0;
+  const all = hs.audiodevice.allOutputDevices;
+  hs.audiodevice.allOutputDevices = () => {
+    scans++;
+    return all();
+  };
+  speaker("b");
+  assert.equal(scans, 1);
 });
 
 test("the editor gets ranked and other known devices", (t) => {
@@ -710,6 +774,7 @@ test("warns about unusable Bluetooth data and failed scans", async (t) => {
   const { ctl, spoon, choose, logs } = setup(t);
   spoon.start();
   ctl.tasks[0].finish({ stdout: "garbage" });
+  await ctl.flush();
   choose("Rescan Bluetooth Devices");
   ctl.tasks[1].finish({ exitCode: 3 });
   await ctl.flush();
@@ -717,6 +782,18 @@ test("warns about unusable Bluetooth data and failed scans", async (t) => {
     logs.warn.some((l) => l.includes("Could not parse Bluetooth device data")),
   );
   assert.ok(logs.warn.some((l) => l.includes("Bluetooth scan failed")));
+});
+
+test("rescanning while a scan runs does not start another", async (t) => {
+  const { ctl, spoon, choose } = setup(t);
+  spoon.start();
+  choose("Rescan Bluetooth Devices");
+  choose("Rescan Bluetooth Devices");
+  assert.equal(ctl.tasks.length, 1);
+  ctl.tasks[0].finish({ stdout: bluetooth });
+  await ctl.flush();
+  choose("Rescan Bluetooth Devices");
+  assert.equal(ctl.tasks.length, 2);
 });
 
 test("a Bluetooth scan finishing after stop() does not touch the menu", async (t) => {
