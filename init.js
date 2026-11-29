@@ -1,10 +1,9 @@
 // @ts-check
 
 const { name } = require("./spoon.json");
+const { createLog } = require("./lib/vendor/hs2-kit.js");
 
-const info = console.info.bind(console, `[${name}]`);
-const warn = console.warn.bind(console, `[${name}]`);
-const logError = console.error.bind(console, `[${name}]`);
+const { info, warn, error: logError } = createLog(name);
 
 /** @typedef {string | { image: string }} MenuIcon a title, or a macOS system image */
 /** @typedef {"output" | "input"} Direction */
