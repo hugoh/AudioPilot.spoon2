@@ -365,11 +365,7 @@ function updateMenu(connected) {
     ...priorityItems("input", available.input),
     {
       title: "Refresh",
-      fn: () => {
-        const connected = scanDevices();
-        selectBestDevices(connected);
-        updateMenu(connected);
-      },
+      fn: onDevicesChanged,
     },
     { title: "Rescan Bluetooth Devices", fn: scanBluetoothDevices },
     { title: "Edit Priorities...", fn: openEditor },
@@ -492,9 +488,7 @@ function onEditorMessage(message) {
     forgetDevices("input", message.forgetInput);
     keepFile = false;
     saveConfig();
-    const connected = scanDevices();
-    selectBestDevices(connected);
-    updateMenu(connected);
+    onDevicesChanged();
   }
   closeEditor();
 }
