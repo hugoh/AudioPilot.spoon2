@@ -19,23 +19,24 @@ Download `AudioPilot.spoon2.zip` from the
 ## Configure
 
 ```js
-hs.spoons.load("AudioPilot").start();
+hs.spoons.use("AudioPilot", { start: true });
 ```
 
-Set options with `configure()`, before `start()`:
+Set options with `config`, which applies them before `start()`:
 
 ```js
-hs.spoons
-  .load("AudioPilot")
-  .configure({
+hs.spoons.use("AudioPilot", {
+  config: {
     configPath: "~/.config/AudioPilot/config.json", // the default
     notifyDelay: 3, // seconds before one notification for a burst of changes (default: 5)
     iconPreset: "bw", // "color" (default: 🔊 / 🔇) or "bw" (monochrome system icons)
-  })
-  .start();
+  },
+  start: true,
+});
 ```
 
-`menuIcon` and `mutedIcon` set the icons one by one, and win over `iconPreset`. Each is a title such as `"🔊"`,
+`menuIcon` and `mutedIcon` set the icons one by one. List them after `iconPreset`, which sets both and is overridden by
+what comes after it. Each is a title such as `"🔊"`,
 or `{ image: "NSTouchBarAudioOutputVolumeLowTemplate" }` naming a macOS system image, shown as a template icon.
 `mutedIcon` shows while the default output is muted or at volume 0.
 

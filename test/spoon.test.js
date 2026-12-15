@@ -102,27 +102,27 @@ test("has the Lua defaults and no spoon.json metadata of its own", (t) => {
   assert.equal(spoon.mutedIcon, "🔇");
 });
 
-test("configure() sets what it is given and returns the spoon", (t) => {
+test("settings are read from the spoon's properties", (t) => {
   const { spoon } = setup(t);
-  assert.equal(spoon.configure({ notifyDelay: 3, menuIcon: "x" }), spoon);
+  Object.assign(spoon, { notifyDelay: 3, menuIcon: "x" });
   assert.equal(spoon.notifyDelay, 3);
   assert.equal(spoon.menuIcon, "x");
   assert.equal(spoon.configPath, CONFIG);
 });
 
-test("configure() applies icon presets", (t) => {
+test("iconPreset sets both icons, and icons set after it win", (t) => {
   const { spoon } = setup(t);
-  spoon.configure({ iconPreset: "bw" });
+  Object.assign(spoon, { iconPreset: "bw" });
   assert.deepEqual(spoon.menuIcon, { image: BW_LOW });
   assert.deepEqual(spoon.mutedIcon, { image: BW_OFF });
-  spoon.configure({ iconPreset: "color" });
+  Object.assign(spoon, { iconPreset: "color" });
   assert.equal(spoon.menuIcon, "🔊");
   assert.equal(spoon.mutedIcon, "🔇");
-  spoon.configure({ iconPreset: "bw", mutedIcon: "x" });
+  Object.assign(spoon, { iconPreset: "bw", mutedIcon: "x" });
   assert.deepEqual(spoon.menuIcon, { image: BW_LOW });
   assert.equal(spoon.mutedIcon, "x");
   assert.throws(
-    () => spoon.configure({ iconPreset: "nope" }),
+    () => Object.assign(spoon, { iconPreset: "nope" }),
     /Unknown iconPreset/,
   );
 });
@@ -365,7 +365,7 @@ test("says nothing when the net change is zero", async (t) => {
 
 test("notifies at once when notifyDelay is 0", (t) => {
   const { ctl, spoon, speaker } = setup(t, priorities(["a"]));
-  spoon.configure({ notifyDelay: 0 }).start();
+  Object.assign(spoon, { notifyDelay: 0 }).start();
   speaker("a");
   assert.equal(ctl.notifications.length, 1);
 });
@@ -440,7 +440,7 @@ test("Refresh switches to the best devices", (t) => {
 
 test("Edit Config File... opens the config file", (t) => {
   const { ctl, spoon, choose } = setup(t);
-  spoon.configure({ configPath: "/tmp/a b.json" }).start();
+  Object.assign(spoon, { configPath: "/tmp/a b.json" }).start();
   choose("Edit Config File...");
   assert.deepEqual(ctl.openedURLs, ["file:///tmp/a%20b.json"]);
 });
@@ -464,7 +464,7 @@ test("uses the configured mutedIcon", (t) => {
   const a = speaker("a");
   a.muted = true;
   a.setDefaultOutputDevice();
-  spoon.configure({ mutedIcon: "x" }).start();
+  Object.assign(spoon, { mutedIcon: "x" }).start();
   assert.equal(menubar().item.title, "x");
 });
 
@@ -500,7 +500,7 @@ test("shows a system image as an 18pt template icon", (t) => {
   ctl.images.add(BW_LOW).add(BW_OFF);
   const a = speaker("a");
   a.setDefaultOutputDevice();
-  spoon.configure({ iconPreset: "bw" }).start();
+  Object.assign(spoon, { iconPreset: "bw" }).start();
   const { icon, item } = menubar();
   assert.equal(icon.name, BW_LOW);
   assert.equal(icon.template, true);
@@ -515,7 +515,7 @@ test("switching between an image and a text icon clears the other", (t) => {
   ctl.images.add(BW_OFF);
   const a = speaker("a");
   a.setDefaultOutputDevice();
-  spoon.configure({ mutedIcon: { image: BW_OFF } }).start();
+  Object.assign(spoon, { mutedIcon: { image: BW_OFF } }).start();
   ctl.updateAudioDevice(a, { muted: true });
   assert.equal(menubar().item.title, "");
   ctl.updateAudioDevice(a, { muted: false });
@@ -525,7 +525,7 @@ test("switching between an image and a text icon clears the other", (t) => {
 
 test("logs an unknown system image and falls back to text, so the menu stays reachable", (t) => {
   const { spoon, menubar, logs } = setup(t);
-  spoon.configure({ menuIcon: { image: "Bogus" } }).start();
+  Object.assign(spoon, { menuIcon: { image: "Bogus" } }).start();
   assert.equal(menubar().icon, null);
   assert.equal(menubar().item.title, "🔊");
   assert.ok(logs.error.some((line) => line.includes("Bogus")));
@@ -552,7 +552,7 @@ test("the icon is not rebuilt for a volume change that leaves it as it was", (t)
   ctl.images.add(BW_LOW).add(BW_OFF);
   const a = speaker("a");
   a.setDefaultOutputDevice();
-  spoon.configure({ iconPreset: "bw" }).start();
+  Object.assign(spoon, { iconPreset: "bw" }).start();
   const before = menubar().icon;
   ctl.updateAudioDevice(a, { volume: 0.4 });
   ctl.updateAudioDevice(a, { volume: 0.6 });
