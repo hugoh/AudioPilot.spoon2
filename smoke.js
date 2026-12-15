@@ -18,13 +18,11 @@ if (hs.fs.exists(realConfig)) {
 }
 
 const audioPilot = hs.spoons.load("AudioPilot", { path: __dirname });
-audioPilot
-  .configure({
-    configPath: `${hs.fs.tempDirectory()}AudioPilot-smoke.json`,
-    notifyDelay: 1,
-    iconPreset: "bw",
-  })
-  .start();
+Object.assign(audioPilot, {
+  configPath: `${hs.fs.tempDirectory()}AudioPilot-smoke.json`,
+  notifyDelay: 1,
+  iconPreset: "bw",
+}).start();
 
 console.log(`Check:
 1. The uids above name the right devices.

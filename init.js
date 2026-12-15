@@ -16,14 +16,6 @@ const { info, warn, error: logError } = createLog(name);
  */
 
 /**
- * @typedef {object} Options
- * @property {string} [configPath]
- * @property {number} [notifyDelay]
- * @property {MenuIcon} [menuIcon]
- * @property {MenuIcon} [mutedIcon]
- * @property {"color" | "bw"} [iconPreset] sets both icons
- */
-/**
  * @callback RunTask
  * @param {string} path
  * @param {string[]} args
@@ -42,6 +34,8 @@ const ICON_PRESETS = {
     mutedIcon: { image: "NSTouchBarAudioOutputVolumeOffTemplate" },
   },
 };
+/** @type {"color" | "bw" | undefined} the last `iconPreset` set */
+let iconPreset;
 // Bluetooth minor types that are audio devices, and the directions they have.
 /** @type {Record<string, Direction[]>} */
 const BT_AUDIO_TYPES = {
@@ -538,25 +532,22 @@ const AudioPilot = {
   mutedIcon: "🔇",
 
   /**
-   * Sets properties. `iconPreset` ("color" or "bw") sets both icons; icons given
-   * in the same call win.
-   * @param {Options} options
+   * "color" or "bw" (monochrome system icons): setting it sets both `menuIcon` and
+   * `mutedIcon`. Set it before them, as they win over it.
+   * @type {"color" | "bw" | undefined}
    */
-  configure({ iconPreset, configPath, notifyDelay, menuIcon, mutedIcon }) {
-    if (iconPreset !== undefined) {
-      const preset = ICON_PRESETS[iconPreset];
-      if (!preset) {
-        throw new Error(
-          `${name}: Unknown iconPreset: ${iconPreset} (use "color" or "bw")`,
-        );
-      }
-      Object.assign(AudioPilot, preset);
+  get iconPreset() {
+    return iconPreset;
+  },
+  set iconPreset(value) {
+    const preset = ICON_PRESETS[/** @type {"color" | "bw"} */ (value)];
+    if (!preset) {
+      throw new Error(
+        `${name}: Unknown iconPreset: ${value} (use "color" or "bw")`,
+      );
     }
-    const given = { configPath, notifyDelay, menuIcon, mutedIcon };
-    for (const [key, value] of Object.entries(given)) {
-      if (value !== undefined) Object.assign(AudioPilot, { [key]: value });
-    }
-    return AudioPilot;
+    iconPreset = value;
+    Object.assign(AudioPilot, preset);
   },
 
   /** Loads the config, adds the menu bar item, switches devices and starts watching. */
