@@ -12,15 +12,31 @@ config file.
 
 ## Install
 
-Download `AudioPilot.spoon2.zip` from the
-[latest release](https://github.com/hugoh/AudioPilot.spoon2/releases/latest), unzip it, and double-click
-`AudioPilot.spoon2`. The priority editor needs macOS 26 or later.
+Add this to your Hammerspoon 2 config:
+
+```js
+hs.spoons.use("AudioPilot", {
+  source:
+    "https://github.com/hugoh/AudioPilot.spoon2/releases/latest/download/AudioPilot.spoon2.zip",
+  start: true,
+});
+```
+
+The first time it runs, it downloads and installs the Spoon in the background, with a notification when it is ready.
+After that it loads the installed copy. The priority editor needs macOS 26 or later.
+
+- **Update**: run `hs.spoons.update("AudioPilot")` in the console, then reload your config.
+- **Pin a version**: use a [release](https://github.com/hugoh/AudioPilot.spoon2/releases)'s own zip URL as `source`, and
+  its SHA-256, shown on the release page, as `sha256`.
+- **Install by hand**: download `AudioPilot.spoon2.zip` from the
+  [latest release](https://github.com/hugoh/AudioPilot.spoon2/releases/latest), unzip it, and double-click
+  `AudioPilot.spoon2`. `source` is then not needed, but `hs.spoons.update()` can't update it.
+
+Use the release zip, not `source: "hugoh/AudioPilot.spoon2"`: the repository is not a ready-to-run Spoon.
 
 ## Configure
 
-```js
-hs.spoons.use("AudioPilot", { start: true });
-```
+The examples below leave out `source`: add their options to the `hs.spoons.use()` call above rather than calling it twice.
 
 Set options with `config`, which applies them before `start()`:
 
