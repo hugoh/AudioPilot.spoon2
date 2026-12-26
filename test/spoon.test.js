@@ -818,3 +818,9 @@ test("the committed Sortable is the version in package.json", () => {
     fs.readFileSync(installed, "utf8"),
   );
 });
+
+test("names its menu bar item, so that macOS keeps its position", (t) => {
+  const { ctl, spoon } = setup(t);
+  spoon.start();
+  assert.equal(ctl.menubarItems.at(-1).autosaveName, "AudioPilot");
+});
