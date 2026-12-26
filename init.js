@@ -554,7 +554,7 @@ const AudioPilot = {
   start() {
     AudioPilot.stop();
     loadConfig();
-    menu = hs.menubar.create(false);
+    menu = hs.menubar.create(false, name);
     appliedIcon = "";
     // So that a reload while already on the best devices says nothing.
     announced = {
